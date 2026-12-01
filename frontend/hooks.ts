@@ -4,6 +4,7 @@ import { FlyoutContainer, flyout } from './flyout';
 import { error, log } from './log';
 import { onFriendGroupCreated } from './sorting';
 import type { BrowserContext } from './steam';
+import { taskbarAlert } from './taskbar';
 import { onUnreadMessagesChanged } from './unread';
 
 // Entry points for the code injected by backend/patches.lua. They run inside Steam's
@@ -50,6 +51,8 @@ export const bfcHooks = {
 			V8Error.stackTraceLimit = limit;
 			const restoring = /ShowPopupFriendsListAtStartup|RestorePopupState|RestoreFromStateObject/.test(stack);
 			if (restoring) log('friends list restored by Steam, keeping the flyout closed');
+			// Showing a chat (e.g. for a click on its notification) activates its tab first.
+			else if (takeFocus && /ActivateTab|ShowAndOrActivate|OpenChatDialog/.test(stack)) taskbarAlert.onChatShowRequest();
 			return flyout.handleShowRequest(context, !!startMinimized, !!takeFocus && !restoring);
 		},
 	),
@@ -69,7 +72,10 @@ export const bfcHooks = {
 	InlineMenus: safe('InlineMenus', false, (ownerWindow: Window | undefined) => flyout.showsMenusInline(ownerWindow)),
 
 	/** Patch #9: Steam updated its unread message counters. */
-	UnreadMessagesChanged: safe('UnreadMessagesChanged', undefined, () => onUnreadMessagesChanged()),
+	UnreadMessagesChanged: safe('UnreadMessagesChanged', undefined, () => {
+		onUnreadMessagesChanged();
+		taskbarAlert.onUnreadMessagesChanged();
+	}),
 
 	/** Patch #10: Steam showed a view (store page) in front of the other views of its window. */
 	ViewShown: safe('ViewShown', undefined, () => flyout.onViewShown()),

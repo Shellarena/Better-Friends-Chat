@@ -20,6 +20,8 @@ export interface Settings {
 	chatTabSelectorOnlyForManyChats: boolean;
 	/** A dot on the "Friends & Chat" button for new messages; the button then opens the newest chat. */
 	unreadIndicator: boolean;
+	/** New messages while Steam is closed or minimized: Steam flashes in the taskbar and opens with the newest chat. */
+	taskbarAlert: boolean;
 	/** Internal: last width of the docked friends window while a chat was open (px). */
 	dockedExpandedWidth: number;
 	/** Write logs/better-friends-chat.log in the Millennium folder (read by the backend). */
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
 	hideEmptyDockedChat: true,
 	chatTabSelectorOnlyForManyChats: true,
 	unreadIndicator: true,
+	taskbarAlert: true,
 	dockedExpandedWidth: 0,
 	debugLogging: false, // keep in sync with DEBUG_LOG_DEFAULT in backend/main.lua
 };
