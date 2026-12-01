@@ -98,6 +98,7 @@ export const SettingsPanel = () => {
 			<DialogControlsSection>
 				<DialogControlsSectionHeader>{text.sectionChats}</DialogControlsSectionHeader>
 				<ToggleSetting settingKey="unreadIndicator" label={text.unreadIndicator} description={text.unreadIndicatorDesc} />
+				<ToggleSetting settingKey="taskbarAlert" label={text.taskbarAlert} description={text.taskbarAlertDesc} />
 				<ToggleSetting settingKey="chatTabSelectorOnlyForManyChats" label={text.chatTabSelector} description={text.chatTabSelectorDesc} />
 			</DialogControlsSection>
 

@@ -506,6 +506,18 @@ class Flyout {
 			this.close();
 			return;
 		}
+		this.openWithChat(useFlyout, context, chat);
+	}
+
+	/** Opens the friends list (the flyout, or Steam's own window) together with `chat` (taskbar.ts). */
+	showFriendsListWithChat(win: Window, chat: any) {
+		if (!areSettingsLoaded() || steam.isFriendsListBlocked()) return;
+		const context = this.context ?? steam.desktopContext();
+		const useFlyout = getSettings().flyoutEnabled && !this.unavailable && this.ensureMounted(win, context);
+		this.openWithChat(useFlyout, context, chat);
+	}
+
+	private openWithChat(useFlyout: boolean, context: steam.BrowserContext, chat: any) {
 		if (useFlyout) this.open(true);
 		else steam.showFriendsList(context);
 		if (chat) {

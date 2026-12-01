@@ -7,6 +7,7 @@ import { log, setDebugLogging } from './log';
 import { getSettings, loadSettings, onSettingsChanged } from './settings';
 import { SettingsPanel } from './SettingsPanel';
 import { initSorting } from './sorting';
+import { initTaskbarAlert, taskbarAlert } from './taskbar';
 import { initUnread } from './unread';
 
 // The code injected by backend/patches.lua calls these hooks. The short global keeps
@@ -28,6 +29,7 @@ export default definePlugin(() => {
 	initChatTabs();
 	initFlyout();
 	initUnread();
+	initTaskbarAlert();
 	loadSettings().then(() => log('ready'));
 
 	return {
@@ -35,6 +37,7 @@ export default definePlugin(() => {
 		icon: <PluginIcon />,
 		content: <SettingsPanel />,
 		onDismount: () => {
+			taskbarAlert.dispose();
 			flyout.dispose();
 			// A restarted plugin may already have put its own hooks there.
 			if (window.__bfcHooks === bfcHooks) delete window.__bfcHooks;

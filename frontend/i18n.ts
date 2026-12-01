@@ -23,6 +23,9 @@ const en = {
 	unreadIndicator: 'Show new messages on the “Friends & Chat” button',
 	unreadIndicatorDesc:
 		'A yellow dot on the button shows that a chat has new messages. Clicking the button then opens the friends list with the chat that received the newest message.',
+	taskbarAlert: 'Flash in the taskbar for new messages while Steam is closed',
+	taskbarAlertDesc:
+		'When a message arrives while Steam is closed to the system tray or minimized, Steam appears in the taskbar and flashes. Clicking it opens Steam with the friends list and the chat of the newest message. Follows Steam’s “Flash window when I receive a chat message” setting and Do Not Disturb.',
 	chatTabSelector: 'Only show the list of open chats with three or more chats',
 	chatTabSelectorDesc:
 		'Steam shows an arrow next to the chat tabs that lists all open chats, often even with a single chat. With this option it only appears when more than two chats are open.',
@@ -64,6 +67,9 @@ const de: Messages = {
 	unreadIndicator: 'Neue Nachrichten am Button „Freunde & Chat“ anzeigen',
 	unreadIndicatorDesc:
 		'Ein gelber Punkt am Button zeigt, dass ein Chat neue Nachrichten hat. Ein Klick auf den Button öffnet dann die Freundesliste mit dem Chat, in dem die neueste Nachricht eingegangen ist.',
+	taskbarAlert: 'Bei neuen Nachrichten in der Taskleiste blinken, wenn Steam geschlossen ist',
+	taskbarAlertDesc:
+		'Kommt eine Nachricht, während Steam im Infobereich der Taskleiste liegt oder minimiert ist, erscheint Steam in der Taskleiste und blinkt. Ein Klick darauf öffnet Steam mit der Freundesliste und dem Chat der neuesten Nachricht. Richtet sich nach Steams Einstellung „Fenster blinkt bei Nachrichteneingang“ und nach „Nicht stören“.',
 	chatTabSelector: 'Liste der offenen Chats erst ab drei Chats anzeigen',
 	chatTabSelectorDesc:
 		'Steam zeigt neben den Chat-Tabs einen Pfeil mit allen offenen Chats, oft schon bei einem einzigen Chat. Mit dieser Option erscheint er erst, wenn mehr als zwei Chats offen sind.',
