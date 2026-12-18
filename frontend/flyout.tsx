@@ -170,7 +170,6 @@ class Flyout {
 	private view: steam.BrowserView | undefined;
 	private viewDoc: Document | undefined;
 	private root: HTMLDivElement | undefined;
-	private host: HTMLDivElement | undefined;
 	private bounds: Bounds | undefined;
 	private container: FlyoutContainer | undefined;
 	private context: steam.BrowserContext | undefined;
@@ -265,9 +264,9 @@ class Flyout {
 		return true;
 	}
 
-	/** Patch #5: the friends list asks for the container of the element it renders into. */
-	containerFor(element: HTMLElement): FlyoutContainer | undefined {
-		if (!this.mounted || element !== this.host) return undefined;
+	/** Patch #5: Steam creates the container of a window its friends UI renders into, such as the flyout's page. */
+	containerFor(win: Window): FlyoutContainer | undefined {
+		if (!this.mounted || !win || win !== this.viewDoc?.defaultView) return undefined;
 		if (!this.containerRequested) log('friends list rendered into the flyout');
 		this.containerRequested = true;
 		return this.container;
@@ -396,7 +395,6 @@ class Flyout {
 		this.menuKeeper?.stop();
 		this.menuKeeper = undefined;
 		this.setButtonClass(BUTTON_ACTIVE_CLASS, false);
-		this.host = undefined;
 
 		const chatData = context ? steam.uiStore()?.GetPerContextChatData?.(context) : undefined;
 		if (chatData && chatData.friends_list_window === container) chatData.SetFriendsListWindow(undefined);
@@ -483,14 +481,12 @@ class Flyout {
 	}
 
 	private renderUnreadDot(win: Window) {
-		const className = steam.getFriendsButtonClass();
-		this.injectStyle(win.document, hasUnreadChats() && className ? unreadDotCss(className) : '', UNREAD_STYLE_ID);
+		this.injectStyle(win.document, hasUnreadChats() ? unreadDotCss(steam.getFriendsButtonSelectors()) : '', UNREAD_STYLE_ID);
 	}
 
 	private onButtonClick(win: Window, event: MouseEvent) {
 		if (!areSettingsLoaded()) return;
-		const className = steam.getFriendsButtonClass();
-		const button = className ? (event.target as Element | null)?.closest?.(`.${CSS.escape(className)}`) : null;
+		const button = steam.closestFriendsButton(event.target);
 		if (!button) return;
 		// A disabled button (family view) keeps Steam's own unlock dialog.
 		if (steam.isFriendsButtonDisabled(button) || steam.isFriendsListBlocked()) return;
@@ -567,7 +563,6 @@ class Flyout {
 		this.view = view;
 		this.viewDoc = viewDoc;
 		this.root = root;
-		this.host = host;
 		this.context = context;
 		this.container = new FlyoutContainer(this);
 		this.containerRequested = false;

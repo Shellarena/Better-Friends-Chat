@@ -9,7 +9,19 @@ declare global {
 		g_FriendsUIApp?: any;
 		g_PopupManager?: any;
 		__FriendsUIBrowserContext?: BrowserContext;
+		/** @PATCHED@ in backend/patches.lua */
+		__bfcPatched?: PatchMarks;
 	}
+}
+
+/** What patches #4, #5 and #6 leave behind while Steam loads the friends UI module. */
+interface PatchMarks {
+	/** Patch #4: the components as Steam's module defines them (checked before use) */
+	components?: () => Partial<FriendsListComponents> | undefined;
+	/** Patch #5 */
+	container?: number;
+	/** Patch #6 */
+	context?: number;
 }
 
 export interface BrowserContext {
@@ -19,7 +31,7 @@ export interface BrowserContext {
 	[key: string]: unknown;
 }
 
-/** Steam's own desktop context, see steamui/sp.js: {m_unPID: 0, m_nBrowserID: -1}. */
+/** Steam's own desktop context, see its friends UI: {m_unPID: 0, m_nBrowserID: -1}. */
 export const DESKTOP_CONTEXT: BrowserContext = { m_unPID: 0, m_nBrowserID: -1 };
 
 export const friendsApp = (): any => window.g_FriendsUIApp;
@@ -137,47 +149,29 @@ export interface FriendsListComponents {
 
 let friendsListComponents: FriendsListComponents | null | undefined;
 
-/** Source of the webpack module that contains `marker` (patched code included). */
-function findModuleSource(marker: string): string | undefined {
-	const chunks: unknown[] = (window as any).webpackChunksteamui ?? [];
-	for (const chunk of chunks) {
-		const factories = Array.isArray(chunk) ? chunk[1] : undefined;
-		if (!factories || typeof factories !== 'object') continue;
-		for (const factory of Object.values(factories as Record<string, unknown>)) {
-			if (typeof factory !== 'function') continue;
-			const source = Function.prototype.toString.call(factory);
-			if (source.includes(marker)) return source;
-		}
-	}
-	return undefined;
-}
-
 /**
  * Internal friends UI components, exposed by patch #4 in backend/patches.lua. Only
- * returned when patches #5 and #6 reached the same module too: without them the
- * friends list would treat the flyout like a separate friends window and use the
- * in-game overlay's context while a game runs.
+ * returned when patches #5 and #6 reached the module too: without them the friends
+ * list would treat the flyout like a separate friends window and use the in-game
+ * overlay's context while a game runs.
  */
 export function getFriendsListComponents(): FriendsListComponents | null {
 	if (friendsListComponents !== undefined) return friendsListComponents;
 	friendsListComponents = null;
 	try {
-		const source = findModuleSource('"bfc-components"');
-		const missing = ['CreateEmbeddedContainer', 'FriendsListContext'].filter((hook) => !source?.includes(hook));
-		if (!source || missing.length) {
-			warn(`friends UI patches incomplete (missing: ${source ? missing.join(', ') : 'all'}), the flyout is unavailable`);
+		const marks = window.__bfcPatched;
+		const missing = [typeof marks?.components !== 'function' && '#4', !marks?.container && '#5', !marks?.context && '#6'].filter(Boolean);
+		if (missing.length) {
+			warn(`friends UI patches incomplete (missing: ${missing.join(', ')}), the flyout is unavailable`);
 			return null;
 		}
-		const accessor = findModuleExport(
-			(exported: unknown) => typeof exported === 'function' && Function.prototype.toString.call(exported).includes('"bfc-components"'),
-		);
-		const components = accessor?.('bfc-components');
+		const components = marks!.components!();
 		// Components are functions, or objects when wrapped in memo()/observer().
-		if (components?.OwnerWindow && components?.EmbeddedFriendsList) friendsListComponents = components;
+		if (components?.OwnerWindow && components?.EmbeddedFriendsList) friendsListComponents = components as FriendsListComponents;
 	} catch (e) {
 		warn('looking up the friends list components failed', e);
 	}
-	if (!friendsListComponents) warn('friends list components not found (patch missing?), the flyout is unavailable');
+	if (!friendsListComponents) warn('friends list components not found, the flyout is unavailable');
 	return friendsListComponents ?? null;
 }
 
@@ -191,7 +185,7 @@ export interface TitleBarProps {
 let titleBar: ((props: TitleBarProps) => unknown) | null | undefined;
 
 /**
- * Steam's title bar with the window buttons (steamui/sp.js), as in the friends window.
+ * Steam's title bar with the window buttons (shared UI library), as in the friends window.
  * Without a popup it only works with handlers such as onClose.
  */
 export function getTitleBarComponent(): ((props: TitleBarProps) => unknown) | null {
@@ -235,26 +229,52 @@ export function getContextMenuPositionClass(): string | undefined {
 	return contextMenuClass('ContextMenuPosition');
 }
 
+/**
+ * Steam's CSS module of the bottom bar. Since Steam's update of December 2026 its class
+ * names are hashed constants, so this only finds anything where Millennium maps them.
+ */
 const bottomBarClass = classModule((m) => m.FriendsButton && m.BottomBar && m.AddGameButton);
 
-/** CSS class of the "Friends & Chat" button in the bottom bar of the Steam window. */
-export function getFriendsButtonClass(): string | undefined {
-	return bottomBarClass('FriendsButton');
+/** Classes patch #11 gives the "Friends & Chat" button (backend/patches.lua). */
+const FRIENDS_BUTTON_CLASS = 'bfc-friends-button';
+const FRIENDS_BUTTON_LOCKED_CLASS = 'bfc-friends-button-locked';
+
+/** CSS selectors of the "Friends & Chat" button in the bottom bar of the Steam window. */
+export function getFriendsButtonSelectors(): string[] {
+	const className = bottomBarClass('FriendsButton');
+	return className ? [`.${FRIENDS_BUTTON_CLASS}`, `.${CSS.escape(className)}`] : [`.${FRIENDS_BUTTON_CLASS}`];
 }
 
 export function findFriendsButton(doc: Document): HTMLElement | null {
-	const className = getFriendsButtonClass();
-	return className ? doc.querySelector<HTMLElement>(`.${CSS.escape(className)}`) : null;
+	return doc.querySelector<HTMLElement>(getFriendsButtonSelectors().join(', '));
+}
+
+/** The "Friends & Chat" button that `target` (an element of a Steam window) belongs to. */
+export function closestFriendsButton(target: EventTarget | null): HTMLElement | null {
+	// Elements of the Steam window: `instanceof Element` would test against this window's class.
+	return ((target as Element | null)?.closest?.(getFriendsButtonSelectors().join(', ')) as HTMLElement | null) ?? null;
 }
 
 /** The area at the bottom of the Steam window that holds the "Friends & Chat" button. */
 export function findBottomBar(doc: Document): HTMLElement | null {
+	const button = findFriendsButton(doc);
+	if (!button) return null;
 	const className = bottomBarClass('BottomBarContainer');
-	return (className && findFriendsButton(doc)?.closest<HTMLElement>(`.${CSS.escape(className)}`)) || null;
+	const container = className ? button.closest<HTMLElement>(`.${CSS.escape(className)}`) : null;
+	if (container) return container;
+	// Otherwise the bar is the first element around the button that spans the window.
+	const win = doc.defaultView;
+	if (!win) return null;
+	for (let element = button.parentElement; element && element !== doc.body; element = element.parentElement) {
+		const { width, height } = element.getBoundingClientRect();
+		if (width >= win.innerWidth * 0.9) return height <= win.innerHeight / 4 ? element : null;
+	}
+	return null;
 }
 
 /** The button is disabled while family view locks the friends list. */
 export function isFriendsButtonDisabled(button: Element): boolean {
+	if (button.classList.contains(FRIENDS_BUTTON_LOCKED_CLASS)) return true;
 	const className = bottomBarClass('Disabled');
 	return !!className && button.classList.contains(className);
 }

@@ -98,14 +98,13 @@ export const BUTTON_CSS = `
  * of its own instead of a class on the button: Steam renders the button again whenever it
  * likes, while this element stays until the plugin removes it.
  */
-export const unreadDotCss = (buttonClass: string) => {
-	const button = `.${CSS.escape(buttonClass)}`;
+export const unreadDotCss = (buttonSelectors: string[]) => {
 	return `
-${button} {
+${buttonSelectors.join(',\n')} {
 	position: relative;
 }
 
-${button}::after {
+${buttonSelectors.map((selector) => `${selector}::after`).join(',\n')} {
 	content: '';
 	position: absolute;
 	top: 2px;

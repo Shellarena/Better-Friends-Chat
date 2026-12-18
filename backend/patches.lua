@@ -1,16 +1,23 @@
--- Patches for Steam's UI bundle (sp.js), which holds the friends UI and the shared UI
--- library. (Until Steam's update of October 2026 they were chunk~<hash>.js and
--- library.js; a definition can still name another `file`.) Millennium applies them
--- while Steam serves the file, so the patched code is in place before it runs.
+-- Patches for Steam's UI. Since Steam's update of December 2026 it is a set of ES
+-- modules, steamui/chunk~<hash>.js; the friends UI and the shared UI library are among
+-- them. (From October 2026 it was a single sp.js, before that chunk~<hash>.js and
+-- library.js; a definition can still name another `file`.) The hashes change with every
+-- Steam update, so the patches name the chunks by pattern. Millennium applies them
+-- while Steam serves a file, so the patched code is in place before it runs.
 --
 -- Every injected call goes through @HOOKS@, the `bfcHooks` object the plugin frontend
 -- puts on window. The optional chaining keeps Steam's original behaviour whenever the
 -- frontend is not loaded (yet) or the hook returns nothing.
 --
--- Regex syntax is Rust's `regex` crate. The bundle is ~16 MB and Steam waits for it,
--- so patterns must stay cheap: @ID@ (a minified identifier) is an ASCII class, never
--- \w (Unicode-aware and very slow on large inputs), and no pattern spans arbitrary
--- text with .* or large counted repetitions.
+-- Patches #4, #5 and #6 only work together. Each of them also leaves a mark on
+-- @PATCHED@ while Steam loads the module (the source of a module cannot be read
+-- from the page), and the frontend only uses the flyout when all three marks are
+-- there. Steam may load the module before the plugin frontend, hence `??=`.
+--
+-- Regex syntax is Rust's `regex` crate. The friends UI chunk is ~10 MB and Steam waits
+-- for it, so patterns must stay cheap: @ID@ (a minified identifier) is an ASCII class,
+-- never \w (Unicode-aware and very slow on large inputs), and no pattern spans
+-- arbitrary text with .* or large counted repetitions.
 --
 -- The patch list must also stay small. Before Steam starts its browser process,
 -- Millennium (v3.5) writes the patch lists of all plugins into a pipe with a 4 KB
@@ -24,8 +31,9 @@
 -- named "1abc", so a backreference must never be followed by [A-Za-z0-9_].
 
 local HOOKS = "window.__bfcHooks"
+local PATCHED = "(window.__bfcPatched??={})"
 local ID = "[A-Za-z0-9_$]+"
-local UI_FILE = [==[sp\.js]==]
+local UI_FILE = [==[chunk~[0-9a-f]+\.js]==]
 
 local definitions = {
     -- 1) Start the "Offline" friends group sorted by "last online".
@@ -47,11 +55,11 @@ local definitions = {
     --    chat area (the tab set with "Click on a friend or group chat to get
     --    started!") is rendered next to the friends list.
     {
-        find = [==[BIsFriendsListSingleWindow\(this\.m_browserContext\),[^;]*;if\(!@ID@\)if\(this\.m_ResponsiveWindowState\)\{[^}]*\}else @ID@=!1;]==],
+        find = [==[BIsFriendsListSingleWindow\(this\.m_browserContext\),[^;]*;if\(!@ID@\)\{if\(this\.m_ResponsiveWindowState\)\{[^}]*\}else @ID@=!1\}]==],
         transforms = {
             {
-                match = [==[\}else (@ID@)=!1;$]==],
-                replace = [==[}else \1=!1;@HOOKS@?.OnFriendsListRender?.(this)&&(\1=!1);]==],
+                match = [==[\}else (@ID@)=!1\}$]==],
+                replace = [==[}else \1=!1}@HOOKS@?.OnFriendsListRender?.(this)&&(\1=!1);]==],
             },
         },
     },
@@ -71,43 +79,52 @@ local definitions = {
 
     -- 4) Expose the components the flyout renders.
     --    Steam's web chat renders the whole friends list into a page element with a
-    --    function that references the owner window provider and the "embedded friends
-    --    list". Called with "bfc-components" it now returns those two, and the plugin
-    --    renders them like Steam renders its friends windows: as a portal from the
-    --    existing friends UI tree. (The function itself is not usable here: it creates
-    --    a second React root that re-initializes global caches.)
+    --    function that wraps the "embedded friends list" in the owner window provider.
+    --    Right before that function, @PATCHED@.components now returns those two,
+    --    and the plugin renders them like Steam renders its friends windows: as a
+    --    portal from the existing friends UI tree. (The function itself is not usable
+    --    here: its module does not export it, and it creates a second React root that
+    --    re-initializes global caches.)
     {
-        find = [==[\{const @ID@=window,[^;]*;\(0,@ID@\.createRoot\)[^{]*\{children:[^{]*\{ownerWindow:[^\[]*\[[^\]]*\{friends:]==],
+        find = [==[function @ID@\([^)]*\)\{let @ID@=window,[^;]*;\(0,@ID@\.createRoot\)[^{]*\{children:[^{]*\{ownerWindow:[^\[]*\[[^\]]*\{friends:]==],
         transforms = {
             {
-                match = [==[^\{(const [^;]*;[^{]*\{children:\(0,@ID@\.jsxs\)\((@ID@),\{ownerWindow:[^\[]*\[[^\]]*\((@ID@),\{friends:)$]==],
-                replace = [==[{if(arguments[0]==="bfc-components")return{OwnerWindow:\2,EmbeddedFriendsList:\3};\1]==],
+                match = [==[^(function [^{]*\{let [^;]*;[^{]*\{children:\(0,@ID@\.jsxs\)\((@ID@),\{ownerWindow:[^\[]*\[[^\]]*\((@ID@),\{friends:)$]==],
+                replace = [==[;@PATCHED@.components=()=>({OwnerWindow:\2,EmbeddedFriendsList:\3});\1]==],
             },
         },
     },
 
     -- 5) The embedded friends list takes its window container from the plugin, so
     --    Steam never treats the flyout like a separate friends window (title,
-    --    resize, close). The frontend only uses #4 when this patch is present too.
+    --    resize, close). Steam's container class wraps a window; for the page of the
+    --    flyout, its constructor now returns the plugin's container instead.
     {
-        find = [==[\.useState\(\(\)=>new @ID@\.@ID@\(@ID@\.ownerDocument\.defaultView\)\)]==],
+        find = [==[=class extends @ID@\{m_window;constructor\(@ID@\)\{super\(\),this\.m_window=@ID@\}]==],
         transforms = {
             {
-                match = [==[\(\)=>new (@ID@\.@ID@)\((@ID@)\.ownerDocument\.defaultView\)\)$]==],
-                replace = [==[()=>@HOOKS@?.CreateEmbeddedContainer?.(\2)||new \1(\2.ownerDocument.defaultView))]==],
+                match = [==[\{m_window;]==],
+                replace = [==[{static{@PATCHED@.container=1}m_window;]==],
+            },
+            {
+                match = [==[m_window=(@ID@)\}$]==],
+                replace = [==[m_window=\1;return @HOOKS@?.CreateEmbeddedContainer?.(\1)||this}]==],
             },
         },
     },
 
     -- 6) Without a popup, the friends list window falls back to Steam's default
     --    browser context, which is the in-game overlay while a game runs. The flyout
-    --    always belongs to the desktop. The frontend only uses #4 when this patch is
-    --    present too.
+    --    always belongs to the desktop.
     {
-        find = [==[browser_info:@ID@\.@ID@\.GetDefaultBrowserContext\(\);]==],
+        find = [==[constructor\(@ID@\)\{[^;]*browser_info:@ID@\.GetDefaultBrowserContext\(\);]==],
         transforms = {
             {
-                match = [==[:(@ID@\.@ID@\.GetDefaultBrowserContext\(\));$]==],
+                match = [==[^constructor]==],
+                replace = [==[static{@PATCHED@.context=1}constructor]==],
+            },
+            {
+                match = [==[:(@ID@\.GetDefaultBrowserContext\(\));$]==],
                 replace = [==[:@HOOKS@?.FriendsListContext?.(this)||\1;]==],
             },
         },
@@ -167,6 +184,19 @@ local definitions = {
             },
         },
     },
+
+    -- 11) The "Friends & Chat" button in the bottom bar of the Steam window gets a
+    --     class of its own, and another one while family view locks it: Steam's own
+    --     class names for it are hashed and no longer exported.
+    {
+        find = [==[`steam://open/friends`\);return\(0,@ID@\.jsxs\)\(`div`,\{className:@ID@\(@ID@,@ID@&&]==],
+        transforms = {
+            {
+                match = [==[className:(@ID@)\((@ID@),(@ID@)&&$]==],
+                replace = [==[className:\1(`bfc-friends-button`,\3&&`bfc-friends-button-locked`,\2,\3&&]==],
+            },
+        },
+    },
 }
 
 local function expand(text, placeholders)
@@ -187,7 +217,7 @@ function M.get()
         for _, transform in ipairs(definition.transforms) do
             transforms[#transforms + 1] = {
                 match = expand(transform.match, { ID = ID }),
-                replace = expand(transform.replace, { HOOKS = HOOKS }),
+                replace = expand(transform.replace, { HOOKS = HOOKS, PATCHED = PATCHED }),
             }
         end
         patches[#patches + 1] = {

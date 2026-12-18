@@ -3,12 +3,14 @@
 // It emulates Millennium's patch engine (src/instrumentation/loopback/src/engine.rs):
 // the first match of `find` is the patch region, every transform runs replace_all
 // inside that region, replacements use Rust's `$name` rules after Millennium's
-// "\1" -> "$1" conversion, and the patched file must still parse.
+// "\1" -> "$1" conversion, and the patched file must still parse (as an ES module
+// where it is one: Steam's UI is a set of them since December 2026).
 //
 // Usage: npm test            (Steam path from the registry or STEAM_PATH)
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -38,6 +40,7 @@ function parsePatches(source) {
 	const pluginId = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
 	const id = source.match(/local ID = "([^"]+)"/)[1];
 	const hooks = source.match(/local HOOKS = "([^"]+)"/)[1];
+	const marks = source.match(/local PATCHED = "([^"]+)"/)?.[1] ?? '@PATCHED@';
 	// Definitions without `file = <NAME>_FILE` patch UI_FILE.
 	const fileNames = Object.fromEntries([...source.matchAll(/local ([A-Z]+_FILE) =/g)].map(([, name]) => [name, longString(source, `local ${name}`)]));
 	const patches = [];
@@ -50,9 +53,9 @@ function parsePatches(source) {
 			patches.push({ label: `patch #${patches.length + 1}`, file: file ?? fileNames.UI_FILE, find: value.replaceAll('@ID@', id), transforms: [] });
 			file = undefined;
 		} else if (key === 'match') patches.at(-1).transforms.push({ match: value.replaceAll('@ID@', id) });
-		else patches.at(-1).transforms.at(-1).replace = value.replaceAll('@HOOKS@', hooks);
+		else patches.at(-1).transforms.at(-1).replace = value.replaceAll('@HOOKS@', hooks).replaceAll('@PATCHED@', marks);
 	}
-	return { pluginId, hooks, patches };
+	return { pluginId, hooks, marks, patches };
 }
 
 // Steam waits for the patched 16 MB bundle. In Rust's regex crate \w, \d, \s and \b
@@ -154,6 +157,28 @@ function rustExpand(replacement, groups, problems) {
 	return out;
 }
 
+// Steam's chunks are ES modules (import/export), which vm.Script cannot parse.
+function findSyntaxError(path, source) {
+	try {
+		new vm.Script(source, { filename: path });
+		return null;
+	} catch (e) {
+		if (!(e instanceof SyntaxError)) return e;
+		const dir = mkdtempSync(join(tmpdir(), 'bfc-patches-'));
+		try {
+			const file = join(dir, 'patched.mjs');
+			writeFileSync(file, source);
+			execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+			return null;
+		} catch (moduleError) {
+			const detail = String(moduleError.stderr ?? moduleError.message).trim().split(/\r?\n/);
+			return new SyntaxError(detail.find((line) => /Error/.test(line)) ?? detail.at(-1));
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+}
+
 function countMatches(re, text) {
 	return [...text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))].length;
 }
@@ -194,12 +219,7 @@ function checkFile(path, patches) {
 		results.push({ label, matched: true, from, size: before.length, delta: region.length - before.length, after: region, problems, searchMs });
 	});
 
-	let syntaxError = null;
-	try {
-		new vm.Script(buf, { filename: path });
-	} catch (e) {
-		syntaxError = e;
-	}
+	const syntaxError = results.some((r) => r.matched) ? findSyntaxError(path, buf) : null;
 	return { results, syntaxError, patched: buf };
 }
 
@@ -222,17 +242,22 @@ const checks = filePatterns.flatMap((pattern) => {
 	const fileRe = toJsRegExp(pattern);
 	const files = steamFiles.filter((f) => fileRe.test(f));
 	const patches = spec.patches.filter((p) => p.file === pattern);
-	console.log(`files matching /${pattern}/ (${patches.map((p) => p.label.slice(6)).join(', ')}): ${files.join(', ')}`);
+	// Steam's UI has hundreds of chunks: only list a few.
+	const shown = files.length > 8 ? `${files.length} files` : files.join(', ');
+	console.log(`files matching /${pattern}/ (${patches.map((p) => p.label.slice(6)).join(', ')}): ${shown}`);
 	return files.map((f) => ({ f, patches }));
 });
 
 let failed = !listOk;
 const matchedPatches = new Set();
+let unpatchedFiles = 0;
 for (const { f, patches } of checks) {
 	const { results, syntaxError, patched } = checkFile(join(steamui, f), patches);
-	const anyMatch = results.some((r) => r.matched);
-	console.log(`\n${f}: ${anyMatch ? 'patched' : 'no patch matched (Millennium logs this as skipped, harmless)'}`);
-	if (!anyMatch) continue;
+	if (!results.some((r) => r.matched)) {
+		unpatchedFiles++;
+		continue;
+	}
+	console.log(`\n${f}: patched`);
 	for (const r of results) {
 		if (!r.matched) {
 			console.log(`  ${r.label}: no match in this file`);
@@ -252,8 +277,11 @@ for (const { f, patches } of checks) {
 		console.log('  syntax ok');
 	}
 	const injected = patched.split(spec.hooks).length - 1;
-	console.log(`  hook call sites injected: ${injected}`);
+	const marked = patched.split(spec.marks).length - 1;
+	console.log(`  hook call sites injected: ${injected}, marks: ${marked}`);
 }
+
+if (unpatchedFiles) console.log(`\n${unpatchedFiles} other files: no patch matched (Millennium logs this as skipped, harmless)`);
 
 for (const { label } of spec.patches) {
 	if (!matchedPatches.has(label)) {
