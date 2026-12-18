@@ -57,8 +57,8 @@ export const bfcHooks = {
 		},
 	),
 
-	/** Patch #5: container for the friends list rendered into the flyout. */
-	CreateEmbeddedContainer: safe('CreateEmbeddedContainer', undefined, (element: HTMLElement) => flyout.containerFor(element)),
+	/** Patch #5: Steam creates the container of a window the friends UI renders into; the flyout's page gets the flyout's. */
+	CreateEmbeddedContainer: safe('CreateEmbeddedContainer', undefined, (win: Window) => flyout.containerFor(win)),
 
 	/** Patch #6: browser context of the friends list inside the flyout (always the desktop). */
 	FriendsListContext: safe('FriendsListContext', undefined, (friendsList: any) =>
