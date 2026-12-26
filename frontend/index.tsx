@@ -3,6 +3,7 @@ import { initChatTabs } from './chatTabs';
 import { initDockedChat } from './dockedChat';
 import { flyout, initFlyout } from './flyout';
 import { bfcHooks } from './hooks';
+import { initLastOnline, lastOnline } from './lastOnline';
 import { log, setDebugLogging } from './log';
 import { getSettings, loadSettings, onSettingsChanged } from './settings';
 import { SettingsPanel } from './SettingsPanel';
@@ -30,6 +31,7 @@ export default definePlugin(() => {
 	initFlyout();
 	initUnread();
 	initTaskbarAlert();
+	initLastOnline();
 	loadSettings().then(() => log('ready'));
 
 	return {
@@ -38,6 +40,7 @@ export default definePlugin(() => {
 		content: <SettingsPanel />,
 		onDismount: () => {
 			taskbarAlert.dispose();
+			lastOnline.dispose();
 			flyout.dispose();
 			// A restarted plugin may already have put its own hooks there.
 			if (window.__bfcHooks === bfcHooks) delete window.__bfcHooks;
