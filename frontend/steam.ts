@@ -38,6 +38,32 @@ export const friendsApp = (): any => window.g_FriendsUIApp;
 export const desktopApp = (): any => window.g_FriendsUIApp?.m_DesktopApp;
 export const uiStore = (): any => window.g_FriendsUIApp?.UIStore;
 
+export const friendStore = (): any => window.g_FriendsUIApp?.FriendStore;
+
+/**
+ * Asks Steam's server for the name, picture and "last online" time of `friends`. The answer
+ * reaches Steam's friend store like any other update.
+ *
+ * Steam only does this for players whose name it does not know yet. Its method runs on a
+ * stand-in for the store here that lists `friends` as such players, so the state of the real
+ * store stays untouched.
+ */
+export function requestFriendDetails(friends: any[]) {
+	const store = friendStore();
+	if (!friends.length || !store?.m_CMInterface?.logged_on) return;
+	const players = new Map<number, any>(friends.map(({ accountid }) => [accountid, { accountid, persona: { m_bNameInitialized: false } }]));
+	store.SubscribeToMissingPersonaStates.call({
+		m_CMInterface: store.m_CMInterface,
+		m_mapPlayerCache: players,
+		m_setFriendsNeedingPersonaStateLoad: new Set(players.keys()),
+		m_iIntervalSubscribeToPersonaStateUpdates: 0,
+		m_nMissingPersonaStateRetryCount: 0,
+		GetPlayer: (accountID: number) => players.get(accountID),
+	});
+	// Steam looks for missing answers a second later and would ask for the stand-ins again.
+	for (const player of players.values()) player.persona.m_bNameInitialized = true;
+}
+
 export function isSameContext(a?: BrowserContext, b?: BrowserContext): boolean {
 	return !!a && !!b && a.m_unPID == b.m_unPID && a.m_nBrowserID == b.m_nBrowserID;
 }

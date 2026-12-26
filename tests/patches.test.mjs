@@ -290,5 +290,22 @@ for (const { label } of spec.patches) {
 	}
 }
 
+// Code of Steam that the frontend calls with data of its own, so its shape matters.
+const STEAM_CODE = [
+	{
+		label: 'request for "last online" times (requestFriendDetails in frontend/steam.ts)',
+		find: /SubscribeToMissingPersonaStates\(\)\{[^{]*m_setFriendsNeedingPersonaStateLoad\.forEach\([^{]*\{let ([\w$]+)=this\.m_mapPlayerCache\.get\([\w$]+\);\1&&!\1\.persona\.m_bNameInitialized&&[\w$]+\.push\(\1\.accountid\)\}\)[^{]*\{[^}]*set_persona_state_requested\(82\|[^}]*this\.m_CMInterface\.Send\(/,
+	},
+	{ label: 'friend states at login (frontend/lastOnline.ts)', find: /this\.RequestFriendPersonaStates\(\)/ },
+	{ label: 'friend status callbacks (frontend/lastOnline.ts)', find: /AddPersonaStateChangedCallback\([^)]*\)\{[^}]*\.Register\([^}]*\}AddPlayerGameChangedCallback\([^)]*\)\{[^}]*\.Register\(/ },
+];
+const uiSources = [...new Set(checks.map(({ f }) => f))].map((f) => readFileSync(join(steamui, f), 'utf8'));
+console.log('');
+for (const { label, find } of STEAM_CODE) {
+	const found = uiSources.some((source) => find.test(source));
+	if (!found) failed = true;
+	console.log(`${label}: ${found ? 'ok' : 'NOT FOUND, Steam changed it'}`);
+}
+
 console.log(failed ? '\nFAILED' : '\nall patches ok');
 process.exit(failed ? 1 : 0);
